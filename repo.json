@@ -1,0 +1,8 @@
+{
+  "name": "Anizium Repo",
+  "description": "Anizium CloudStream Eklentisi",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/bbsemlek/my/builds/plugins.json"
+  ]
+}
