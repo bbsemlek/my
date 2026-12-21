@@ -3,7 +3,6 @@ package com.anizium
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
-import java.text.SimpleDateFormat
 import java.util.*
 
 class AniziumProvider : MainAPI() {
@@ -91,9 +90,18 @@ class AniziumProvider : MainAPI() {
             }
         }
 
+        if (episodes.isEmpty()) {
+            episodes.add(
+                newEpisode("$mainUrl/watch/$id?season=1&episode=1") {
+                    this.season = 1
+                    this.episode = 1
+                }
+            )
+        }
+
         return newAnimeLoadResponse(data.name ?: "Anime", "$mainUrl/anime/$id", TvType.Anime) {
             this.posterUrl = data.poster ?: data.banner
-            this.plot = data.overview
+            this.plot = data.overview ?: data.overviewShort
             this.year = data.releaseYear
             addEpisodes(DubStatus.Subbed, episodes)
         }
@@ -119,21 +127,24 @@ class AniziumProvider : MainAPI() {
             }
         }
 
+        var foundAny = false
         res.groups?.forEach { group ->
             group.items?.forEach { item ->
                 val streamUrl = item.link ?: return@forEach
-                val qualityNum = item.quality ?: Qualities.Unknown.value
-                val title = if (!group.name.isNullOrBlank()) "${group.name} - ${item.quality ?: ""}p" else "${item.quality ?: ""}p"
+                val qText = item.quality?.toString()?.trim() ?: ""
+                val qualityLabel = if (qText.isNotEmpty()) "${qText.removeSuffix("p")}p" else "Video"
+                val title = if (!group.name.isNullOrBlank()) "${group.name} - $qualityLabel" else qualityLabel
 
+                foundAny = true
                 callback.invoke(
                     newExtractorLink(
                         source = name,
                         name = title,
                         url = streamUrl,
-                        type = if (streamUrl.contains(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                        type = if (streamUrl.contains(".m3u8", ignoreCase = true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
                     ) {
                         this.referer = data
-                        this.quality = qualityNum
+                        this.quality = getQualityFromName(qualityLabel)
                         this.headers = mapOf(
                             "Origin" to "https://anizium.co",
                             "User-Agent" to "Mozilla/5.0"
@@ -142,7 +153,7 @@ class AniziumProvider : MainAPI() {
                 )
             }
         }
-        return true
+        return foundAny
     }
 
     data class PageResponse(@JsonProperty("page") val page: PageData?)
@@ -161,6 +172,7 @@ class AniziumProvider : MainAPI() {
         @JsonProperty("poster") val poster: String?,
         @JsonProperty("banner") val banner: String?,
         @JsonProperty("overview") val overview: String?,
+        @JsonProperty("overview_short") val overviewShort: String?,
         @JsonProperty("release_year") val releaseYear: Int?,
         @JsonProperty("seasons") val seasons: List<SeasonItem>?
     )
@@ -183,7 +195,7 @@ class AniziumProvider : MainAPI() {
     )
 
     data class StreamItem(
-        @JsonProperty("quality") val quality: Int?,
+        @JsonProperty("quality") val quality: Any?,
         @JsonProperty("link") val link: String?
     )
 
