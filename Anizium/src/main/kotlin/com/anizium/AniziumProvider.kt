@@ -13,7 +13,7 @@ class AniziumProvider : MainAPI() {
     override val hasQuickSearch = true
     override val supportedTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
 
-    private val apiHost = "https://api.anizium.co"
+    private val apiHost = "https://anizium.co"
     private val tokenKey = "hlxjl1c2w281ax473rt1ofgrvhyjvi"
 
     private fun makeToken(): String {
@@ -117,43 +117,65 @@ class AniziumProvider : MainAPI() {
         val season = Regex("season=(\\d+)").find(data)?.groupValues?.get(1) ?: "1"
         val episode = Regex("episode=(\\d+)").find(data)?.groupValues?.get(1) ?: "1"
 
-        val apiUrl = "$apiHost/anime/source?id=$id&site=main&plan=&server=1&season=$season&episode=$episode"
-        val res = app.get(apiUrl, headers = getHeaders()).parsedSafe<SourceResponse>() ?: return false
-
-        res.subtitles?.forEach { sub ->
-            if (!sub.link.isNullOrBlank()) {
-                val langLabel = if (sub.group == "tr") "Türkçe" else (sub.group ?: "Altyazı")
-                subtitleCallback.invoke(SubtitleFile(langLabel, sub.link))
-            }
-        }
-
         var foundAny = false
-        res.groups?.forEach { group ->
-            group.items?.forEach { item ->
-                val streamUrl = item.link ?: return@forEach
-                val qText = item.quality?.toString()?.trim() ?: ""
-                val qualityLabel = if (qText.isNotEmpty()) "${qText.removeSuffix("p")}p" else "Video"
-                val title = if (!group.name.isNullOrBlank()) "${group.name} - $qualityLabel" else qualityLabel
+        var lastDebug = ""
 
-                foundAny = true
-                callback.invoke(
-                    newExtractorLink(
-                        source = name,
-                        name = title,
-                        url = streamUrl,
-                        type = if (streamUrl.contains(".m3u8", ignoreCase = true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
-                    ) {
-                        this.referer = data
-                        this.quality = getQualityFromName(qualityLabel)
-                        this.headers = mapOf(
-                            "Origin" to "https://anizium.co",
-                            "User-Agent" to "Mozilla/5.0"
-                        )
-                    }
-                )
+        for (srv in listOf("1", "2", "")) {
+            val apiUrl = "$apiHost/anime/source?id=$id&site=main&plan=&server=$srv&season=$season&episode=$episode"
+            val rawResponse = app.get(apiUrl, headers = getHeaders())
+            val text = rawResponse.text
+            lastDebug = "HTTP ${rawResponse.code}: ${text.take(120)}"
+
+            val res = rawResponse.parsedSafe<SourceResponse>() ?: continue
+
+            res.subtitles?.forEach { sub ->
+                if (!sub.link.isNullOrBlank()) {
+                    val langLabel = if (sub.group == "tr") "Türkçe" else (sub.group ?: "Altyazı")
+                    subtitleCallback.invoke(SubtitleFile(langLabel, sub.link))
+                }
             }
+
+            res.groups?.forEach { group ->
+                group.items?.forEach { item ->
+                    val streamUrl = item.link ?: return@forEach
+                    val qText = item.quality?.toString()?.trim() ?: ""
+                    val qualityLabel = if (qText.isNotEmpty()) "${qText.removeSuffix("p")}p" else "Video"
+                    val title = if (!group.name.isNullOrBlank()) "${group.name} - $qualityLabel" else qualityLabel
+
+                    foundAny = true
+                    callback.invoke(
+                        newExtractorLink(
+                            source = name,
+                            name = title,
+                            url = streamUrl,
+                            type = if (streamUrl.contains(".m3u8", ignoreCase = true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                        ) {
+                            this.referer = data
+                            this.quality = getQualityFromName(qualityLabel)
+                            this.headers = mapOf(
+                                "Origin" to "https://anizium.co",
+                                "User-Agent" to "Mozilla/5.0"
+                            )
+                        }
+                    )
+                }
+            }
+            if (foundAny) break
         }
-        return foundAny
+
+        if (!foundAny) {
+            callback.invoke(
+                newExtractorLink(
+                    source = name,
+                    name = "DEBUG: $lastDebug",
+                    url = "https://example.com",
+                    type = ExtractorLinkType.VIDEO
+                )
+            )
+            return true
+        }
+
+        return true
     }
 
     data class PageResponse(@JsonProperty("page") val page: PageData?)
