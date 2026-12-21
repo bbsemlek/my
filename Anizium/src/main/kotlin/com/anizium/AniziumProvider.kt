@@ -14,7 +14,7 @@ class AniziumProvider : MainAPI() {
     override val hasQuickSearch = true
     override val supportedTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
 
-    private val apiHost = "https://anizium.co"
+    private val apiHost = "https://api.anizium.co"
     private val tokenKey = "hlxjl1c2w281ax473rt1ofgrvhyjvi"
 
     private fun makeToken(): String {
